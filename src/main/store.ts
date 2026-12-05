@@ -2,15 +2,31 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import type { QinkData } from '../shared/dates'
 import { createStore, defaultData, type LoadOutcome, type Store } from './store-io'
+import { diag } from './diag'
 
 // 数据是「文档\Qink\data.json」一个文件（ADR-0001：格式与框架无关，纯 JSON）。
 // 备份副本：文档目录曾观察到被外部整体删除（安全软件/清理工具），AppData 副本可兜底恢复。
 // 读写与耐久策略（原子写/坏档留证/退出冲刷）全部在 store-io.ts，可被 vitest 直接测。
 
-const store: Store = createStore(() => ({
-  dataFile: join(app.getPath('documents'), 'Qink', 'data.json'),
-  backupFile: join(app.getPath('userData'), 'data-backup.json')
-}))
+const store: Store = createStore(
+  () => ({
+    dataFile: join(app.getPath('documents'), 'Qink', 'data.json'),
+    backupFile: join(app.getPath('userData'), 'data-backup.json')
+  }),
+  // 存储层失败进 qink.log：装机版没有控制台，console.error 等于丢进虚空
+  // （落盘失败曾零留痕，现场是否发生过无从判断）
+  {
+    onError: (message, detail) => {
+      const errText =
+        detail instanceof Error
+          ? `${(detail as NodeJS.ErrnoException).code ?? ''} ${detail.message}`
+          : detail == null
+            ? ''
+            : String(detail)
+      diag('store-fail', `${message} ${errText}`)
+    }
+  }
+)
 
 export { defaultData }
 export type { LoadOutcome }
