@@ -1,5 +1,7 @@
 # 毛玻璃采用「壁纸预采样 + 平移」的假模糊路线
 
+> **状态：已被取代**（2026-10-08 a3ffa6f：壁纸采样与 glass.ts 整体删除，贴纸改为不透明实色哑光纸面 + 噪点，见 `style.css` 的 `--note-surface`。本文仅作历史记录，材质变更当时无对应 ADR，此行为事后补注）
+
 用户要求苹果级丝滑的纯白毛玻璃，但目标机器是 Windows 10：Electron 官方 `backgroundMaterial` 明确仅支持 Win11 22H2+；Win10 上唯一的真模糊路线（`SetWindowCompositionAttribute` 私有 API 的社区封装，如 electron-acrylic-window / pykeio-vibe）已全部停更/归档，且有无法修复的窗口拖动卡顿（Windows 底层缺陷）。**决定：预采样壁纸并整体预模糊成一张贴图，贴纸的「毛玻璃」实为该贴图按窗口位置平移显示（background-position 同步），拖动零实时计算、丝滑由构造保证**；贴纸永不置顶、95% 时间静置于壁纸之上，穿帮仅出现在「贴纸聚焦悬浮于其他窗口上方」的罕见瞬间。检测到动态视频壁纸时自动退回纯半透明保底。
 
 ## Consequences
