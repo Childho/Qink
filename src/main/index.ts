@@ -53,6 +53,8 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     diag('boot', { ver: app.getVersion(), electron: process.versions.electron, platform: process.platform })
     const outcome = await loadData()
+    // 启动数据来源留痕：「主坏备好→静默从备份恢复」这类事件此前日志不可见（2026-12-01）
+    diag('load', { source: outcome.source, quarantined: outcome.quarantined.length })
     // 双坏（主文件与备份都救不回来）必须让用户知道：数据从空白开始，坏档已留证可手动抢救
     if (outcome.source === 'fresh' && outcome.quarantined.length > 0) {
       dialog.showErrorBox(
@@ -164,13 +166,14 @@ function createWindow(): void {
     forwardPos() // 初始位置喂给玻璃层
   })
 
-  // 关闭 = 隐藏进托盘；真正退出由 isQuitting 放行
+  // 关闭（Alt+F4/系统关闭消息）= 收成悬浮球，不是隐藏整窗：曾直接 win.hide() 把球一起
+  // 藏没（日志 3 次 win-hidden，其中一次 6 分钟后才找回）。真正退出由 isQuitting 放行
   win.on('close', (e) => {
-    if (!isQuitting) {
-      e.preventDefault()
-      win?.hide()
-      diag('win-hidden', 'close→tray')
-    }
+    if (isQuitting) return
+    e.preventDefault()
+    if (noteForm !== 'note') return // 已是球形态：窗口照常驻留，无事可做
+    win?.webContents.send('qink:close-collapse')
+    diag('close-collapse', 'alt-f4')
   })
 
   // 渲染层死亡必须留痕并自愈：透明窗口渲染层没了 = 桌面上物理级隐形（「图标消失」路径）。
@@ -221,9 +224,28 @@ function createWindow(): void {
   }
 }
 
+// 位置记账（与 noteSize 同理，主进程权威）：我们 setPosition/setBounds 的值才是真位置。
+// Windows 对透明窗口的 getPosition() 回读可能比刚设的值偏 1px（200% DPI 取整），
+// 显示器事件风暴里「回钳→回读→存盘→再回钳」曾把便签单向漂移（qink.log 91 条 reclamp，
+// x 累计 −67px / y −40px，且每次连带重写两份数据文件）。move 事件回读与记账一致时
+// 就是自己 setBounds 的回声，不写盘；系统真移动了窗口（回读 ≠ 记账）才存新位置
+let lastWinPos: { x: number; y: number } | null = null
+
+function setWinPosition(x: number, y: number): void {
+  lastWinPos = { x, y }
+  win?.setPosition(x, y)
+}
+
+function setWinBounds(b: Electron.Rectangle): void {
+  lastWinPos = { x: b.x, y: b.y }
+  win?.setBounds(b)
+}
+
 function savePosition(): void {
   if (!win || menuBaseBounds) return // 菜单扩窗只是临时绘图区，不写成便签位置
   const [x, y] = win.getPosition()
+  if (lastWinPos && x === lastWinPos.x && y === lastWinPos.y) return // 自己 set 的回声，存储值已是对的
+  lastWinPos = { x, y }
   const d = getData()
   d.settings.noteX = x + insetXForForm(noteForm)
   d.settings.noteY = y + NOTE_INSET_Y
@@ -250,7 +272,7 @@ function currentNoteSize(): { w: number; h: number } {
 function restoreMenuBounds(): void {
   if (!win || !menuBaseBounds) return
   const bounds = menuBaseBounds
-  win.setBounds(bounds)
+  setWinBounds(bounds)
   menuBaseBounds = null
   forwardPos(true)
 }
@@ -261,7 +283,7 @@ function restorePosition(): void {
   if (typeof noteX !== 'number' || typeof noteY !== 'number' || !win) return
   const { w, h } = currentNoteSize()
   const pos = clampNotePosition(noteX, noteY, w, h, screen.getPrimaryDisplay().workArea)
-  win.setPosition(pos.x - insetXForForm(noteForm), pos.y - NOTE_INSET_Y)
+  setWinPosition(pos.x - insetXForForm(noteForm), pos.y - NOTE_INSET_Y)
 }
 
 /** 显示器被拔/分辨率变化后：把窗口拉回主显示器工作区（存储位置就是最新位置，等价于钳制当前位） */
@@ -294,8 +316,8 @@ function nudgeRepaint(): void {
     x, y,
     width: windowWidthForForm(noteForm, noteSize.w), height: windowHeightFor(noteSize.h)
   }
-  win.setBounds({ ...b, width: b.width + 1 })
-  win.setBounds(b)
+  setWinBounds({ ...b, width: b.width + 1 })
+  setWinBounds(b)
 }
 
 function createTray(): void {
@@ -387,7 +409,7 @@ function wireIpc(): void {
     const placement = placeContextMenu(bounds, area, { x, y }, { width, height })
     menuBaseBounds = bounds
     if (placement.y !== bounds.y || placement.height !== bounds.height) {
-      win.setBounds({ ...bounds, y: placement.y, height: placement.height })
+      setWinBounds({ ...bounds, y: placement.y, height: placement.height })
     }
     return placement
   })
@@ -413,7 +435,7 @@ function wireIpc(): void {
     const wantX = typeof winX === 'number' && Number.isFinite(winX) ? winX : curX
     // 边距随形态取值（贴纸=阴影空间，球=胶囊空间）：输入输出同源，杜绝半新半旧的换算跳变
     const pos = clampNotePosition(wantX + insetXForForm(noteForm), y + NOTE_INSET_Y, w, h, workArea)
-    win.setBounds({
+    setWinBounds({
       x: pos.x - insetXForForm(noteForm),
       y: pos.y - NOTE_INSET_Y,
       width: windowWidthFor(w),
@@ -459,7 +481,7 @@ function wireIpc(): void {
       h,
       screen.getPrimaryDisplay().workArea
     )
-    win.setPosition(pos.x - insetXForForm(noteForm), pos.y - NOTE_INSET_Y)
+    setWinPosition(pos.x - insetXForForm(noteForm), pos.y - NOTE_INSET_Y)
     forwardPos()
   })
 
@@ -492,7 +514,7 @@ function wireIpc(): void {
     noteForm = mode
     const [curX, curY] = win.getPosition()
     const pos = clampNotePosition(curX + insetXForForm(mode), curY + NOTE_INSET_Y, size.w, size.h, workArea)
-    win.setBounds({
+    setWinBounds({
       x: pos.x - insetXForForm(mode),
       y: pos.y - NOTE_INSET_Y,
       width: windowWidthForForm(mode, size.w),

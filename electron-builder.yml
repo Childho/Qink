@@ -7,9 +7,13 @@ files:
   - build/icon.ico
 win:
   icon: build/icon.ico
+  # 显式钉 x64：不带 arch 时 electron-builder 默认跟主机架构（mac 上交叉打包会静默出
+  # arm64 包且 exit 0，2026-10-11 真实踩坑）。要出其他架构在此显式加
   target:
-    - nsis
-    - portable
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
 nsis:
   oneClick: true
   perMachine: false

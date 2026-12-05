@@ -5,6 +5,7 @@ import {
   BALL_SIZE,
   dragDeltaRange,
   fitNoteWidth,
+  insetXForForm,
   NOTE_INSET_BOTTOM,
   NOTE_INSET_X,
   NOTE_INSET_Y,
@@ -179,6 +180,14 @@ window.qink.onBlurCollapse(() => {
   if (form !== 'note' || morphLock) return // 球形态/形变中无事可做
   closeMenu() // 点外部到不了页面 click 监听，菜单若开着在此一并关
   setForm('ball', 'blur')
+})
+
+// 关闭请求（Alt+F4）：主进程拦下 close 后转发，与失焦收起同路收成球（规格：关闭 = 收球，
+// 不是隐藏整窗）。形变中/已是球则无事可做，窗口照常驻留
+window.qink.onCloseCollapse(() => {
+  if (form !== 'note' || morphLock) return
+  closeMenu()
+  setForm('ball', 'close')
 })
 
 new ResizeObserver(scheduleReport).observe(note)
@@ -1310,7 +1319,7 @@ async function fling(vx0: number, vy0: number, lastDx: number, lastDy: number): 
   const vx = Math.max(-cap, Math.min(cap, vx0))
   const vy = Math.max(-cap, Math.min(cap, vy0))
   const isBall = form === 'ball'
-  const insetX = isBall ? BALL_INSET_X : NOTE_INSET_X
+  const insetX = insetXForForm(form) // 与主进程同源取值，不再手抄一份形态分支
   const contentW = isBall ? BALL_SIZE : curW
   const contentH = isBall ? BALL_SIZE : Math.round(manualH ?? note.offsetHeight)
   const seq = ++glideSeq

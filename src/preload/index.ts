@@ -44,6 +44,10 @@ contextBridge.exposeInMainWorld('qink', {
   onBlurCollapse: (cb: () => void): void => {
     ipcRenderer.on('qink:blur-collapse', () => cb())
   },
+  /** 关闭请求（Alt+F4/系统关闭消息）：与失焦收起同路收成悬浮球，不隐藏窗口 */
+  onCloseCollapse: (cb: () => void): void => {
+    ipcRenderer.on('qink:close-collapse', () => cb())
+  },
   /** 外部写入热重载（ADR-0010）：主进程检测到 data.json 被外部修改后推全量数据；
    *  渲染层只换数据源重渲染，绝不回写（防监听回环） */
   onExternalData: (cb: (data: QinkData) => void): void => {
