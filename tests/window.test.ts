@@ -9,6 +9,7 @@ import {
   dragDeltaRange,
   fitNoteWidth,
   insetXForForm,
+  isPosEcho,
   maxNoteHeightFor,
   NOTE_INSET_BOTTOM,
   NOTE_INSET_X,
@@ -19,6 +20,7 @@ import {
   NOTE_WIDTH,
   noteSizeForForm,
   placeContextMenu,
+  POS_ECHO_TOLERANCE,
   QUICK_PILL_GAP,
   QUICK_PILL_OUTER_WIDTH,
   windowHeightFor,
@@ -110,6 +112,100 @@ describe('右键菜单的屏幕与窗口边界', () => {
     expect(placed.left).toBeGreaterThanOrEqual(0)
     expect(bounds.x + placed.left).toBeGreaterThanOrEqual(area.x)
     expect(placed.dockShiftY).toBe(0)
+  })
+})
+
+describe('弹层的横向让位（月历约 240×280，比菜单宽一倍）', () => {
+  const area = { x: 0, y: 0, width: 960, height: 800 }
+  const menu = { width: 240, height: 280 }
+
+  it('右缘放不下时窗口向右扩，弹层坐标相对让位后窗口', () => {
+    const bounds = { x: 300, y: 100, width: 372, height: 400 }
+    const placed = placeContextMenu(bounds, area, { x: 350, y: 100 }, menu)
+    expect(placed.x).toBe(300) // 窗口左上角不动，只向右伸展
+    expect(placed.width).toBe(894 - 300)
+    expect(placed.dockShiftX).toBe(0)
+    expect(placed.left).toBe(350)
+    expect(placed.left + menu.width).toBeLessThanOrEqual(placed.width)
+    expect(placed.x + placed.left + menu.width).toBeLessThanOrEqual(area.x + area.width)
+    expect(placed.y).toBe(bounds.y)
+    expect(placed.height).toBe(bounds.height)
+  })
+
+  it('窗口贴屏幕右缘、弹层翻到锚点左侧展开时向左让位', () => {
+    // 窗口右缘贴住工作区右缘（960）；右展会被工作区钳制（948 → 716），
+    // 渲染层翻左传负锚点（图标 200 − 弹层 240 − gap 4 = −44），弹层左缘超出窗口左缘
+    const bounds = { x: 588, y: 100, width: 372, height: 400 }
+    const placed = placeContextMenu(bounds, area, { x: -44, y: 100 }, menu)
+    expect(placed.x).toBe(540) // 窗口左缘左移 48 罩住弹层，右缘仍不越工作区
+    expect(placed.width).toBe(420)
+    expect(placed.dockShiftX).toBe(48) // 渲染层据此补偿横向位移
+    expect(placed.left).toBe(4)
+    expect(placed.x + placed.width).toBeLessThanOrEqual(area.x + area.width)
+    expect(placed.x + placed.left).toBeGreaterThanOrEqual(area.x)
+    expect(placed.x + placed.left + menu.width).toBeLessThanOrEqual(area.x + area.width)
+  })
+
+  it('弹层向左超出窗口左缘时窗口左扩，弹层完整落在窗内与桌面内', () => {
+    const bounds = { x: 300, y: 100, width: 372, height: 400 }
+    const placed = placeContextMenu(bounds, area, { x: -100, y: 100 }, menu)
+    expect(placed.x).toBe(196)
+    expect(placed.width).toBe(672 - 196)
+    expect(placed.dockShiftX).toBe(104)
+    expect(placed.left).toBeGreaterThanOrEqual(0)
+    expect(placed.x + placed.left).toBeGreaterThanOrEqual(area.x)
+    expect(placed.x + placed.left + menu.width).toBeLessThanOrEqual(placed.x + placed.width)
+  })
+
+  it('右下角组合让位：横向向右扩与纵向向上扩同时发生', () => {
+    // 便签贴底常态：窗口下缘超出工作区（978 > 800）；触点在窗口右下部，
+    // 弹层右缘被屏右钳（840 → 716）、下缘被屏底钳（930 → 516）
+    const bounds = { x: 500, y: 600, width: 372, height: 378 }
+    const placed = placeContextMenu(bounds, area, { x: 340, y: 330 }, menu)
+    expect(placed.x).toBe(500)
+    expect(placed.width).toBe(460)
+    expect(placed.dockShiftX).toBe(0)
+    expect(placed.y).toBe(512)
+    expect(placed.dockShiftY).toBe(88)
+    expect(placed.height).toBe(466)
+    expect(placed.left).toBe(216)
+    expect(placed.top).toBe(4)
+    expect(placed.y + placed.top + menu.height).toBeLessThanOrEqual(area.y + area.height)
+    expect(placed.x + placed.left + menu.width).toBeLessThanOrEqual(area.x + area.width)
+    expect(placed.y + placed.height).toBe(bounds.y + bounds.height) // 底缘不动，向上扩
+  })
+
+  it('弹层放得下时窗口矩形原样返回，主进程据此不动窗口', () => {
+    const bounds = { x: 300, y: 100, width: 372, height: 400 }
+    const placed = placeContextMenu(bounds, area, { x: 50, y: 100 }, menu)
+    expect(placed.x).toBe(bounds.x)
+    expect(placed.y).toBe(bounds.y)
+    expect(placed.width).toBe(bounds.width)
+    expect(placed.height).toBe(bounds.height)
+    expect(placed.dockShiftX).toBe(0)
+    expect(placed.dockShiftY).toBe(0)
+    expect(placed.left).toBe(50)
+    expect(placed.top).toBe(100)
+  })
+})
+
+describe('窗口位置回声判定（设了再读回的取整损耗不算真移动）', () => {
+  it('0.5.0 装机实测：110% 缩放下设 1946/82、回读 1945/81，是自己 set 的回声', () => {
+    // 这组数字来自真机：拿回读写盘会让存储位置每次开机漂 2px（2218→2216）
+    expect(isPosEcho(1945, 81, { x: 1946, y: 82 })).toBe(true)
+    expect(isPosEcho(1946, 82, { x: 1946, y: 82 })).toBe(true)
+  })
+
+  it('容差内（±1、±2，正负都算）都是回声，任一轴超出容差才是系统真移动了窗口', () => {
+    expect(POS_ECHO_TOLERANCE).toBe(2)
+    expect(isPosEcho(1948, 84, { x: 1946, y: 82 })).toBe(true)
+    expect(isPosEcho(1944, 80, { x: 1946, y: 82 })).toBe(true)
+    expect(isPosEcho(1949, 82, { x: 1946, y: 82 })).toBe(false)
+    expect(isPosEcho(1946, 79, { x: 1946, y: 82 })).toBe(false)
+  })
+
+  it('从未 set 过（没有账本）时回读不算回声，照常当真位置', () => {
+    expect(isPosEcho(1946, 82, null)).toBe(false)
   })
 })
 

@@ -84,27 +84,55 @@ export function clampNotePosition(x: number, y: number, noteWidth: number, noteH
   }
 }
 
-/** 自绘菜单必须同时落在桌面工作区和 Electron 窗口内；窗口不够高时临时向上/下扩展。 */
+/** 位置回声容差（DIP）：自己 setPosition/setBounds 之后，Windows 回读与设值的差。
+ *  非整数缩放的取整损耗每次往返最多 1px（110% 实测设 1946 读回 1945），透明窗自身
+ *  还有 ±1px 跳动（见 main/index.ts noteSize 注释），取 2 留一拍余量 */
+export const POS_ECHO_TOLERANCE = 2
+
+/** 回读是否只是自己 set 的回声（与账本差都在容差内）。没有账本（从未 set 过）不算回声 */
+export function isPosEcho(
+  x: number, y: number, account: { x: number; y: number } | null
+): account is { x: number; y: number } {
+  if (!account) return false
+  return Math.abs(x - account.x) <= POS_ECHO_TOLERANCE && Math.abs(y - account.y) <= POS_ECHO_TOLERANCE
+}
+
+/** 自绘菜单/弹层必须同时落在桌面工作区和 Electron 窗口内；窗口放不下时临时扩——
+ *  不够高向上/下扩，不够宽向左/右扩（月历弹层比右键菜单宽一倍，横向是日历的地基）。 */
 export function placeContextMenu(
   bounds: { x: number; y: number; width: number; height: number },
   area: { x: number; y: number; width: number; height: number },
   point: { x: number; y: number },
   menu: { width: number; height: number }
-): { y: number; height: number; left: number; top: number; dockShiftY: number; maxHeight: number; maxWidth: number } {
+): {
+  x: number; y: number; width: number; height: number
+  left: number; top: number
+  dockShiftX: number; dockShiftY: number
+  maxHeight: number; maxWidth: number
+} {
   const gap = 4
   const maxHeight = Math.max(1, area.height - gap * 2)
   const maxWidth = Math.max(1, area.width - gap * 2)
   const menuHeight = Math.min(menu.height, maxHeight)
   const menuWidth = Math.min(menu.width, maxWidth)
+  // 弹层的屏幕位置：先钳进工作区（多显示器由调用方按触点就近选屏，这里只管本屏边界）
   const screenX = Math.max(area.x + gap, Math.min(bounds.x + point.x, area.x + area.width - menuWidth - gap))
   const screenY = Math.max(area.y + gap, Math.min(bounds.y + point.y, area.y + area.height - menuHeight - gap))
+  // 让位 = 把弹层连同 gap 包进窗口矩形（min/max 天然只在放不下时扩，放得下时 x/width/y/height
+  // 与原窗口相等，主进程逐项比较后不动窗口）。left/top 是弹层相对「让位后窗口」的坐标，
+  // dockShiftX/Y 是窗口让位量，渲染层用它补偿内容位移，让便签在屏幕上保持不动。
+  const x = Math.min(bounds.x, screenX - gap)
+  const right = Math.max(bounds.x + bounds.width, screenX + menuWidth + gap)
   const y = Math.min(bounds.y, screenY - gap)
   const bottom = Math.max(bounds.y + bounds.height, screenY + menuHeight + gap)
   return {
+    x,
     y,
+    width: right - x,
     height: bottom - y,
-    left: screenX - bounds.x,
+    left: screenX - x,
     top: screenY - y,
+    dockShiftX: bounds.x - x,
     dockShiftY: bounds.y - y,
     maxHeight,
     maxWidth

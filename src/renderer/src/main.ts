@@ -15,11 +15,13 @@ import {
 import type { PeriodKind, QinkData, Task } from '@shared/dates'
 import { dateKey, effectiveGoal, isRolledIn, periodKeyFor } from '@shared/dates'
 import { applyReorder, composeTaskOrder } from '@shared/tasks'
-import { dueHint, dueStatus, isDueHot, parseDueInput } from '@shared/due'
+import { dueHint, dueStatus, isDueHot } from '@shared/due'
 import { shatterRow } from './shatter'
 import { LOGO_MASK_DATA_URL } from './logo'
 import { createArchiveView } from './archive'
 import type { ArchiveHandle } from './archive'
+import { commitDueEditor, closeDueCalendar, isDueCalendarOpen, isDueEditorOpen, openDueEditor } from './due-edit'
+import { initDueFx, onBallShown, reconcileDue, replayDueArrivals, spawnBallStandIn } from './due-fx'
 
 // 贴纸交互（M3）：目标引导文字与点击改写、任务添加/完成（淡出占位）/右键改删、
 // 字号三选、滚入任务琥珀橙置顶、跨午夜自动重算。
@@ -101,6 +103,10 @@ let winY = 0
 let form: 'ball' | 'note' = 'note'
 /** 形变进行中：挡尺寸上报/拖拽/缩放/重复切换，动画演完放行 */
 let morphLock = false
+/** boot() 走完才算启动完成。form 初值是 'note'，启动取数据的那段 await 里观察者回调
+ *  已经在跑——不设这道闸，球形态开机会把尚未成形的贴纸尺寸当成内容高度报上去（0.4.0 起的
+ *  开机竞态：开机慢时窗口被改成贴纸大小、球被拽到贴纸的右缘线上） */
+let booted = false
 window.qink.onWinPos((x, y) => {
   winX = x
   winY = y
@@ -122,6 +128,8 @@ function applySize(): void {
 
 let lastSentSize = ''
 let reportRaf = 0
+/** 日历让位期间拦下的尺寸上报：日历开着时发 qink:note-resize 会踩掉主进程的临时让位矩形 */
+let calendarHeldReport = false
 
 function desiredNoteHeight(): number {
   const overflow = (el: HTMLElement): number => Math.max(0, el.scrollHeight - el.clientHeight)
@@ -129,16 +137,44 @@ function desiredNoteHeight(): number {
 }
 
 function scheduleReport(): void {
-  if (form === 'ball' || morphLock) return // 球形态/形变中：窗口尺寸由 qink:form-change 管理，不报内容高度
+  // 未启动完/球形态/形变中：窗口尺寸由 qink:form-change 管理，不报内容高度
+  if (!booted || form === 'ball' || morphLock) return
+  if (isDueCalendarOpen()) {
+    calendarHeldReport = true // 日历关闭后补报（flushHeldReport）
+    return
+  }
   if (reportRaf) return
   reportRaf = requestAnimationFrame(() => {
     reportRaf = 0
+    // 排队到执行之间形态可能已变（同一帧里刚点了收球）：发射时再验一次
+    if (!booted || form === 'ball' || morphLock) return
     const h = manualH ?? Math.round(desiredNoteHeight())
     const key = `${curW}:${h}`
     if (key === lastSentSize) return
     lastSentSize = key
     window.qink.resizeNote(curW, h)
   })
+}
+
+/** 日历关闭后补发被拦下的尺寸上报 */
+function flushHeldReport(): void {
+  if (!calendarHeldReport) return
+  calendarHeldReport = false
+  scheduleReport()
+}
+
+/* ---------- 弹层让位补偿（右键菜单与日历共用） ----------
+   placeMenu 为放下弹层可能临时挪动窗口矩形（x/y/width/height 让位）。窗口原点一动，
+   窗口里的贴纸/球会在屏幕上跟着跳，内容反向平移同量抵消（窗口上移 dy → 内容下移 dy）。
+   位移为 0 时清掉内联样式，与「从未补偿」的现状完全一致。 */
+function applyOverlayShift(shiftX: number, shiftY: number): void {
+  if (shiftX === 0 && shiftY === 0) {
+    note.style.translate = ''
+    dock.style.top = ''
+    return
+  }
+  note.style.translate = `${shiftX}px ${shiftY}px`
+  dock.style.top = `calc(var(--note-inset-y, 40px) + ${shiftY}px)`
 }
 
 // 主进程把高度截到工作区内时回传实际值：手动模式下同步 CSS 并落盘，
@@ -215,6 +251,10 @@ function applyForm(): void {
 
 function setForm(next: 'ball' | 'note', by = 'unknown'): void {
   if (form === next || morphLock) return
+  // 切走前收尾编辑区与日历（spec：编辑区因任何原因关闭都按保存处理，只有 Esc 放弃）。
+  // 失焦收起 / Alt+F4 / 空闲 / × / Esc 收球都汇到 setForm，这里一处覆盖全部路径
+  commitDueEditor()
+  closeDueCalendar()
   form = next
   window.qink.diag('form', { to: next, by })
   noteActivity() // 形态切换即交互：展开瞬间起算新的空闲窗口，避免刚展开就被下一个 tick 收走
@@ -222,7 +262,11 @@ function setForm(next: 'ball' | 'note', by = 'unknown'): void {
   persist()
   cancelGlide() // 滑行中切形态：先归还锚点，边界随窗口尺寸重算
   if (prefersReduce()) {
+    // 减少动效：形变瞬间完成，不经过 expandMorph / collapseMorph——
+    // 展开补播与球的待演幕在这里直接走（内部遇 reduceMotion 自会降级）
     applyForm()
+    if (next === 'note') replayDueArrivals()
+    else onBallShown()
     return
   }
   if (next === 'note') expandMorph()
@@ -257,6 +301,7 @@ async function expandMorph(): Promise<void> {
   logo.style.maskImage = `url("${LOGO_MASK_DATA_URL}")`
   logo.style.webkitMaskImage = `url("${LOGO_MASK_DATA_URL}")`
   note.appendChild(logo)
+  spawnBallStandIn(note) // 带档位的球面替身：裂纹 / 缺口随形变溶解，不硬切消失（due-fx）
   note.classList.add('morphing', 'morphing-in')
   note.style.minHeight = '0px' // 解除 420px 下限：起始帧才是 56px 圆，不是被托底的竖长条
   note.style.left = `${BALL_INSET_X}px`
@@ -285,6 +330,7 @@ async function expandMorph(): Promise<void> {
     note.style.minHeight = ''
     applySize()
     scheduleReport() // 形变期间被拦下的尺寸上报，落定后补一次
+    replayDueArrivals() // 展开完成：补演收起期间攒下的行切换（含开机首次展开的「进入紧急」）
   }, 500)
 }
 
@@ -324,6 +370,7 @@ function collapseMorph(): void {
     applySize()
     document.body.classList.remove('form-morphing')
     morphLock = false
+    onBallShown() // 球此刻才真正露出（此前被贴纸的落点圆盖住）：演攒下的幕 / 裂纹淡入接棒
   }, 520)
 }
 
@@ -430,6 +477,9 @@ function orderedTasks(): Task[] {
 }
 
 function renderTasks(): void {
+  // 编辑区开着：按保存处理（commit 内部走 apply 链重排重渲染），外层这次重建就不必再做；
+  // 草稿与原值相同则不调 commit、返回 false，照常渲染
+  if (commitDueEditor()) return
   if (archive?.isOpen() || taskDrag) return // 拖动排序中不重建，防止翻篇等销毁被拖行
   const scrollTop = tasksEl.scrollTop
   tasksEl.innerHTML = ''
@@ -506,7 +556,7 @@ function renderTasks(): void {
   }
   tasksEl.scrollTop = scrollTop
   syncThumb()
-  updateBallCrack() // 删除/翻篇等一切重建路径统一核对球裂缝
+  // 球状态不再在此核对（避免对账递归）：对账只在数据变化点、到点定时器、30 秒 tick 里调
 }
 
 function composerHint(): HTMLElement {
@@ -529,9 +579,11 @@ function taskRow(t: Task): HTMLElement {
   const now = new Date()
   const hot = isDueHot(t.dueAt, now)
   const row = document.createElement('div')
+  // 紧急 = 完整红圈；逾期在其上再加 .overdue（并存）→ 断口红圈（due-picker spec）
   row.className =
     'task' +
     (hot ? ' urgent' : '') +
+    (t.dueAt && dueStatus(t.dueAt, now) === 'overdue' ? ' overdue' : '') +
     (isRolledIn(t.createdAt, now) ? ' rolled' : '') +
     (t.pinned ? ' pinned' : '')
   row.dataset.id = t.id
@@ -656,10 +708,18 @@ let landingTimer = 0
 /** 略长于让位/落位过渡（0.26s），等动画演完再重建 */
 const SORT_LAND_MS = 300
 
-function wireTaskDrag(row: HTMLElement, task: Task): void {
-  row.addEventListener('pointerdown', (e) => {
+function wireTaskDrag(rowEl: HTMLElement, task: Task): void {
+  rowEl.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || taskDrag || archive?.isOpen() || completing.has(task.id)) return
     if ((e.target as Element).closest('input, button')) return // 编辑框 / 完成圈不参与
+    let row = rowEl
+    if (isDueEditorOpen()) {
+      // 编辑区开着：先按保存处理（会重建列表），拿重建后的新行继续本次拖动
+      commitDueEditor()
+      const fresh = tasksEl.querySelector(`[data-id="${task.id}"]`) as HTMLElement | null
+      if (!fresh) return
+      row = fresh
+    }
 
     const startX = e.clientX
     const startY = e.clientY
@@ -843,103 +903,34 @@ function startTaskEdit(id: string): void {
   input.addEventListener('blur', commit)
 }
 
-/* ---------- 设定时间（M15）：右键行内输入，窄语法解析 ---------- */
-
-/** 预填当前 dueAt 的可编辑形式：日期粒度 → 9/30，时刻粒度 → 15:30（绝对格式，不依赖相对词） */
-function dueInputValue(t: Task): string {
-  if (!t.dueAt) return ''
-  const d = new Date(t.dueAt)
-  if (d.getHours() === 0 && d.getMinutes() === 0) return `${d.getMonth() + 1}/${d.getDate()}`
-  const pad2 = (n: number): string => String(n).padStart(2, '0')
-  return `${d.getHours()}:${pad2(d.getMinutes())}`
-}
+/* ---------- 设定时间（due-picker）：右键打开行尾编辑区（滚轮 / 打字 / 日历 / 可选时刻） ----------
+   草稿、滚轮、解析等业务规则全在 due-edit.ts 与 @shared/due，这里只提供宿主能力 */
 
 function startDueEdit(id: string): void {
-  const row = tasksEl.querySelector(`[data-id="${id}"]`) as HTMLElement | null
   const task = data.tasks.find((t) => t.id === id)
-  if (!row || !task || completing.has(id) || row.querySelector('input')) return
-
-  const input = document.createElement('input')
-  input.className = 'due-input input-active'
-  input.value = dueInputValue(task)
-  input.placeholder = '15:00 / 9/30 / 明天'
-  input.setAttribute('aria-label', '设定时间（清空提交 = 取消）')
-  const hint = row.querySelector('.due-hint')
-  if (hint) hint.replaceWith(input)
-  else row.appendChild(input)
-  input.focus()
-  input.select()
-
-  let finished = false
-  /** 抖动 = 没听懂，不保存可重试 */
-  const shake = (): void => {
-    input.classList.remove('input-shake')
-    input.classList.add('input-shake')
-    input.addEventListener('animationend', () => input.classList.remove('input-shake'), { once: true })
-    input.focus()
-    input.select()
-  }
-  const restore = (): void => {
-    if (hint) input.replaceWith(hint)
-    else input.remove()
-  }
-  const apply = (dueAt: string | undefined): void => {
-    if (dueAt === undefined) delete task.dueAt
-    else task.dueAt = dueAt
-    data.tasks = composeTaskOrder(data.tasks, new Date()) // 分区可能跳变（数组序 = 显示序不变量）
-    persist()
-    flipRender()
-    updateBallCrack()
-  }
-  const commit = (): void => {
-    if (finished) return
-    const raw = input.value.trim()
-    if (!raw) {
-      finished = true
-      apply(undefined) // 清空提交 = 取消时间
-      return
-    }
-    const parsed = parseDueInput(raw, new Date())
-    if (!parsed.ok) {
-      shake() // 静默错误是信任杀手：不保存，让用户看见没听懂
-      return
-    }
-    finished = true
-    apply(parsed.dueAt)
-  }
-  input.addEventListener('keydown', (e) => {
-    e.stopPropagation()
-    if (e.isComposing || e.keyCode === 229) return
-    if (e.key === 'Enter') commit()
-    else if (e.key === 'Escape') {
-      finished = true
-      restore()
-    }
-  })
-  // 失焦 = 温和提交；解析失败则静默放弃（用户已点别处，抖动无人看）
-  input.addEventListener('blur', () => {
-    if (finished) return
-    const raw = input.value.trim()
-    if (!raw) {
-      finished = true
-      restore()
-      return
-    }
-    const parsed = parseDueInput(raw, new Date())
-    finished = true
-    if (parsed.ok) apply(parsed.dueAt)
-    else restore()
+  if (!task || completing.has(id)) return
+  // 已开着编辑区（可能就在这一行）：先按保存处理，再用最新数据重开
+  commitDueEditor()
+  const row = tasksEl.querySelector(`[data-id="${id}"]`) as HTMLElement | null
+  if (!row || row.querySelector('.task-input, .goal-input, .composer')) return
+  openDueEditor(row, id, task.dueAt, {
+    commit: (taskId, dueAt) => {
+      const t = data.tasks.find((x) => x.id === taskId)
+      if (!t) return
+      if (dueAt === undefined) delete t.dueAt
+      else t.dueAt = dueAt
+      data.tasks = composeTaskOrder(data.tasks, new Date()) // 分区可能跳变（数组序 = 显示序不变量）
+      persist()
+      flipRender()
+      reconcileDue(undefined, { rendered: true }) // 已渲染：对账只在新行上排幕，FLIP 滑动不被冲掉
+    },
+    activity: noteActivity,
+    overlayShift: applyOverlayShift,
+    calendarClosed: flushHeldReport
   })
 }
 
-/* ---------- 悬浮球裂缝：逾期任务的专属信号（常亮不闪，spec） ---------- */
-
-function updateBallCrack(): void {
-  const now = new Date()
-  const cracked = data.tasks.some((t) => t.dueAt && dueStatus(t.dueAt, now) === 'overdue')
-  fab.classList.toggle('cracked', cracked)
-  fab.title = cracked ? '有逾期任务 · 双击展开贴纸 · 长按拖动' : '双击展开贴纸 · 长按拖动'
-}
+/* ---------- 悬浮球档位与到期动效：全部收在 due-fx（对账 / 掐点 / 补播） ---------- */
 
 function deleteTask(id: string): void {
   if (completing.has(id)) return
@@ -972,7 +963,7 @@ function completeTask(id: string): void {
     data.archive.push({ ...t, completedAt: new Date().toISOString() })
     persist()
     row?.remove()
-    updateBallCrack() // 完成的若是最后一条逾期任务，球裂缝随即消失
+    reconcileDue(undefined, { rendered: true }) // 已渲染（行已 remove）：对账只管球档位下降（痊愈）
   }
   if (!row) {
     finish()
@@ -1052,7 +1043,7 @@ function openMenu(items: MenuItem[], x: number, y: number): void {
     menuEl.style.overflowY = 'auto'
     menuEl.style.left = `${placement.left}px`
     menuEl.style.top = `${placement.top}px`
-    dock.style.top = form === 'ball' ? `${NOTE_INSET_Y + placement.dockShiftY}px` : ''
+    applyOverlayShift(placement.dockShiftX, placement.dockShiftY) // 窗口让位了就补偿内容，屏幕上不跳
     menuEl.style.visibility = ''
     menuEl.querySelector<HTMLElement>('.menu-item')?.focus()
   }).catch(() => closeMenu())
@@ -1062,7 +1053,8 @@ function closeMenu(): void {
   menuRequest++
   menuEl.hidden = true
   menuEl.style.visibility = ''
-  dock.style.top = ''
+  applyOverlayShift(0, 0) // 让位补偿随菜单一起撤
+  closeDueCalendar() // 关菜单的所有路径（点别处 / 失焦 / onMenuDismiss）顺带关日历
   window.qink.closeMenu()
 }
 
@@ -1119,14 +1111,17 @@ function openArchive(): void {
       const [a] = data.archive.splice(idx, 1)
       data.tasks.push({ id: a.id, text: a.text, createdAt: a.createdAt, dueAt: a.dueAt })
       persist()
-      updateBallCrack()
+      reconcileDue() // 修复回来若已逾期：「一出现就已逾期」的行幕与球档位在此记一次
     }
   })
   archive.open()
 }
 
 function wire(): void {
-  window.addEventListener('blur', closeMenu)
+  window.addEventListener('blur', () => {
+    commitDueEditor() // 窗口失焦也是「编辑区因其他原因关闭」：按保存处理
+    closeMenu()
+  })
   document.addEventListener('click', (e) => {
     if (!suppressClick) return
     suppressClick = false
@@ -1142,6 +1137,11 @@ function wire(): void {
         e.preventDefault()
         items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
       }
+    } else if (isDueCalendarOpen() && e.key === 'Escape') {
+      // 日历开着的第一下 Esc 只关日历（编辑区保留），再一下才是放弃编辑 / 收球
+      closeDueCalendar()
+      e.preventDefault()
+      e.stopImmediatePropagation()
     } else if (e.key === 'Escape') {
       // Escape 全局收起：菜单/归档/输入框各有自己的 Escape 处理，走到这里即贴纸空闲态
       if (form === 'note' && !archive?.isOpen()) setForm('ball', 'escape')
@@ -1160,7 +1160,7 @@ function wire(): void {
       return
     }
     const target = e.target as Element
-    const next = !target.closest('#note, #dock, #menu')
+    const next = !target.closest('#note, #dock, #menu, #calendar') // 日历在 #note 外，开着时同样不能穿透
     if (next !== ignored) { ignored = next; window.qink.ignoreMouse(next) }
   })
   document.addEventListener('contextmenu', (e) => {
@@ -1218,18 +1218,21 @@ function wire(): void {
   })
 
   // 跨午夜自动翻篇（30 秒对一次表，零定时器清空，渲染时按周期键推导）。
-  // 时刻任务的紧急→逾期边界发生在当天内，贴纸红不变、唯一变化是球裂缝，
-  // 故每次对表都幂等核对一次裂缝状态（toggle 同值零开销）。
-  // 空闲收起检查同车：间隔 min(30s, 超时/2)——交付配置 10 分钟时仍为 30s。
+  // 对表同时是对账兜底（含睡眠唤醒后补算）：掐点定时器错过的切换由这里补上，
+  // 无变化时对账幂等零开销。先翻篇再对账：翻篇的 render() 已重建行，对账不再
+  // rerender，午夜那一刻的 FLIP 滑动（安静区行滑进红区）才不会被第二次渲染冲掉。
+  // 空闲收起检查同车：间隔 min(30s, 超时/2)。
   const tickMs = Math.min(30_000, IDLE_COLLAPSE_MS / 2)
   setInterval(() => {
-    updateBallCrack()
-    if (noteIdleExpired(Date.now())) setForm('ball', 'idle')
+    let rendered = false
     const k = dateKey(new Date())
     if (k !== lastDateKey) {
       lastDateKey = k
       render()
+      rendered = true
     }
+    reconcileDue(undefined, { rendered })
+    if (noteIdleExpired(Date.now())) setForm('ball', 'idle')
   }, tickMs)
 
   // 外部写入热重载（ADR-0010）：AI/脚本原子改 data.json → 主进程校验后推全量数据。
@@ -1239,7 +1242,7 @@ function wire(): void {
     data = next
     lastDateKey = dateKey(new Date())
     render()
-    updateBallCrack()
+    reconcileDue(undefined, { rendered: true }) // render 已重建行：对账只排幕，不二次渲染
   })
 
   // 窗口失焦即停滑行（隐藏窗口 rAF 暂停，锚点留在半途不如立刻落定）
@@ -1720,12 +1723,20 @@ async function boot(): Promise<void> {
     ? Math.max(NOTE_MIN_HEIGHT, Math.round(data.settings.noteH))
     : null
   form = data.settings.noteMode === 'ball' ? 'ball' : 'note' // 旧数据无 noteMode 时按贴纸走
+  booted = true
   applySize()
   lastDateKey = dateKey(new Date())
   render()
   wire()
   applyForm()
-  updateBallCrack()
+  // 到期动效启动：拍快照、球置静态档（今天到期的预置「未看」，首次展开补演）、不演任何幕
+  initDueFx({
+    rerender: flipRender,
+    tasks: () => data.tasks,
+    noteVisible: () => form === 'note' && !morphLock,
+    ballVisible: () => form === 'ball' && !morphLock,
+    reduceMotion: prefersReduce
+  })
   window.qink.diag('renderer-boot', { form, tasks: data.tasks.length })
 }
 

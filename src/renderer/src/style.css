@@ -350,6 +350,62 @@ body {
   color: var(--danger-ink);
 }
 
+/* ── 逾期断口红圈（due-picker）：取代「紧急与逾期同款红」——
+   本体 border 让位为透明（仍占位，布局不动），::before 画完整红圈，
+   再用 conic-gradient 遮罩挖掉右上 60° 缺口。--due-gap 注册成角度属性且必须可继承：
+   缺口画在 ::before 上，不继承的话伪元素拿到的是初始值 0deg（静态永远闭合）。
+   「断口当着面裂开」= keyframes 把它从 0deg 过渡到 60deg，演完落回继承的 60deg */
+@property --due-gap {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
+.task.overdue .circle {
+  border-color: transparent;
+  --due-gap: 60deg;
+}
+.task.overdue .circle::before {
+  content: '';
+  position: absolute;
+  inset: -1.5px; /* 补回本体透明 border 让出的尺寸，红圈与原 14px 圆严丝合缝 */
+  border-radius: 50%;
+  border: 1.5px solid var(--danger);
+  mask-image: conic-gradient(from 15deg, transparent 0 var(--due-gap), #000 var(--due-gap) 360deg);
+  -webkit-mask-image: conic-gradient(from 15deg, transparent 0 var(--due-gap), #000 var(--due-gap) 360deg);
+  pointer-events: none;
+}
+/* hover 不补全断口：本体边框在逾期态保持透明（底色反馈仍在） */
+.task.overdue .circle:hover {
+  border-color: transparent;
+}
+
+/* 「进入紧急」一次性动效期间：行升为定位容器，两层克隆（墨色旧样 + 红色扩散）叠在里面 */
+.task.arriving {
+  position: relative;
+}
+/* 逾期幕：断口裂开的 keyframes——from 钉在 0deg，演完落回静态 60deg */
+.task.arriving .circle::before {
+  animation: dueCrack 240ms ease-out;
+}
+@keyframes dueCrack {
+  from {
+    --due-gap: 0deg;
+  }
+  to {
+    --due-gap: 60deg;
+  }
+}
+/* 逾期幕溅出的红色小碎屑（2–3 粒，WAAPI 驱动落下，结束由 JS 移除） */
+.due-bit {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--danger);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
 /* 截止时间标注：行尾淡字（紧急/逾期不加文字，由红独担） */
 .due-hint {
   flex: none;
@@ -358,12 +414,113 @@ body {
   letter-spacing: 0.02em;
   user-select: none;
 }
-/* 设定时间行内输入：右对齐小输入位，替换标注位 */
-.due-input {
+
+/* ---------- 截止时间编辑区（due-picker）：替换行尾淡字，滚轮 / 打字 / 可选时刻 ----------
+   日期框与时刻块 cursor: ns-resize（可滚的暗示）；图标 12–14px 很淡，悬停提亮 */
+.due-edit {
   flex: none;
-  width: 88px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.due-edit input {
+  flex: none;
+  width: 56px;
   font-size: 12px;
   text-align: right;
+  cursor: ns-resize;
+}
+.due-edit input.due-time {
+  width: 38px;
+}
+/* 选中文字用暖色高亮：系统蓝底白字在奶油纸面上很扎眼 */
+.due-edit input::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: inherit;
+}
+/* 编辑期间任务文字单行省略（行高锁定见 due-edit.ts 的 .due-editing：内联 min-height） */
+.task.due-editing .text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.task.urgent .due-edit input {
+  color: var(--danger-ink); /* 行红预览时编辑文字同步变红 */
+}
+.due-weekday {
+  flex: none;
+  font-size: 10px;
+  opacity: 0.5;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+.due-cal,
+.due-time-toggle,
+.due-time-clear {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--fg);
+  opacity: 0.45;
+  transition: opacity var(--motion-fast) ease;
+}
+.due-cal:hover,
+.due-time-toggle:hover {
+  opacity: 0.9;
+}
+.due-cal svg,
+.due-time-toggle svg,
+.due-time-clear svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+/* 取消时刻的小 ×：只设了时刻才存在，悬停时刻块时浮现 */
+.due-time-clear {
+  width: 12px;
+  height: 12px;
+  opacity: 0;
+  pointer-events: none;
+}
+.due-time-clear.on,
+.due-time:hover + .due-time-clear,
+.due-time-clear:hover {
+  opacity: 0.55;
+  pointer-events: auto;
+}
+.due-time-clear:hover {
+  opacity: 1;
+}
+/* 滚轮到界的弹一下（约 200ms） */
+.bounce {
+  animation: dueBounce 200ms var(--ease-standard);
+}
+@keyframes dueBounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-3px);
+  }
+}
+/* 时刻被自动抬高的轻亮提示（约 600ms） */
+.due-time.raised {
+  animation: dueRaised 600ms ease;
+}
+@keyframes dueRaised {
+  0%,
+  100% {
+    background: transparent;
+  }
+  30% {
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+  }
 }
 .input-shake {
   animation: inputShake 220ms ease;
@@ -642,6 +799,105 @@ input::placeholder {
   margin: 4px 8px;
 }
 
+/* ---------- 月历弹层（due-picker）：与 #menu 同一语言（哑光纸面 / 同一阴影 token / 圆角一致） ---------- */
+
+#calendar {
+  position: fixed;
+  z-index: 10;
+  width: 240px;
+  padding: 10px;
+  background: var(--menu-surface);
+  border-radius: var(--radius-md);
+  box-shadow:
+    var(--shadow-overlay),
+    0 0 0 1px var(--note-rim);
+  user-select: none;
+}
+
+.cal-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.cal-title {
+  flex: 1;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.cal-prev,
+.cal-next {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  transition: background var(--motion-fast) ease;
+}
+.cal-prev:hover:not(:disabled),
+.cal-next:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--khaki) 50%, transparent);
+}
+.cal-prev:disabled,
+.cal-next:disabled {
+  opacity: 0.2;
+  cursor: default;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  justify-items: center;
+}
+
+.cal-dow {
+  font-size: 10px;
+  opacity: 0.5;
+  padding: 2px 0;
+  user-select: none;
+}
+
+.cal-cell {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  font-size: 11px;
+  color: var(--fg);
+  transition: background var(--motion-fast) ease;
+}
+.cal-cell:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--khaki) 50%, transparent);
+}
+.cal-cell:disabled {
+  cursor: default;
+}
+.cal-cell.disabled {
+  opacity: 0.25;
+}
+/* 今天：砖橙提示；草稿日期：选中底 */
+.cal-cell.today {
+  color: var(--accent);
+  font-weight: 600;
+}
+.cal-cell.selected {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
 /* ---------- 边缘热区（M14）：拖拽调尺寸，双击恢复默认 ----------
    细条贴边不遮内容；角放在 DOM 末尾，同层级下优先命中。 */
 
@@ -747,6 +1003,8 @@ body[data-form='ball'] #dock {
   right: -16px;
 }
 
+/* 球壳只留外阴影（背景透明：box-shadow 不需要背景也能画）；
+   底色 / 纸纹 / 描边 / 厚度全部在 .skin 里——缺块遮罩挖 .skin 时外阴影不受牵连 */
 #fab {
   position: relative;
   width: 56px;
@@ -754,11 +1012,8 @@ body[data-form='ball'] #dock {
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: var(--note-surface);
-  box-shadow:
-    var(--shadow-float),
-    0 0 0 1px var(--note-rim),
-    inset 0 -1px 0 var(--note-thickness);
+  background: transparent;
+  box-shadow: var(--shadow-float);
   color: var(--fg);
   cursor: grab;
   display: grid;
@@ -767,7 +1022,17 @@ body[data-form='ball'] #dock {
     box-shadow 220ms var(--ease-standard),
     transform 220ms var(--ease-standard);
 }
-#fab::before {
+#fab .skin {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: 50%;
+  background: var(--note-surface);
+  box-shadow:
+    0 0 0 1px var(--note-rim),
+    inset 0 -1px 0 var(--note-thickness);
+}
+#fab .skin::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -779,50 +1044,105 @@ body[data-form='ball'] #dock {
 }
 /* Q logo:mask 只取 glyph 的 alpha,颜色跟随 --fg 墨色(mask-image 由 main.ts 注入 logo.ts 生成物) */
 #fab .logo {
-  position: relative;
-  display: block;
+  position: absolute;
+  left: 50%;
+  top: 50%;
   width: 24px;
   height: 24px;
+  margin: -12px 0 0 -12px;
   background: var(--fg);
   opacity: 0.9;
   -webkit-mask: center / contain no-repeat;
   mask: center / contain no-repeat;
   transition: opacity 160ms ease;
 }
-/* 逾期裂缝（M15）：球面一道红裂纹常亮不闪——存在逾期任务时由 main.ts 加 .cracked */
-#fab .crack {
+/* ── 球档位静态（due-picker，取代 .cracked 单档）：data-stage 由 due-fx 维护 ──
+   发丝纹：细（1px）短（12px）半透明，只在 stage 1；整条裂缝与分支在 stage ≥ 2；
+   缺块（stage 3）：.skin 用 evenodd 遮罩真挖掉切口多边形（透出桌面）+ 断口红边 + 碎片落位 */
+#fab .crack,
+#fab .chip-edge {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  opacity: 0;
-  transition: opacity var(--motion-fast) ease;
   pointer-events: none;
 }
-#fab.cracked .crack {
-  opacity: 1;
-}
-#fab .crack path {
+#fab .crack path,
+#fab .chip-edge path {
   stroke: var(--danger);
 }
-#fab .crack .crack-branch {
+#fab .hairline,
+#fab .crack-main,
+#fab .crack-branch,
+#fab .chip-edge path {
+  opacity: 0;
+}
+#fab[data-stage='1'] .hairline {
+  opacity: 0.5;
+}
+#fab[data-stage='2'] .crack-main,
+#fab[data-stage='3'] .crack-main {
+  opacity: 1;
+}
+#fab[data-stage='2'] .crack-branch,
+#fab[data-stage='3'] .crack-branch {
   opacity: 0.7;
 }
+#fab[data-stage='3'] .chip-edge path {
+  opacity: 1;
+}
+/* 缺块遮罩：白圆 + evenodd 挖掉碎片多边形（顶点与 .shard 的 clip-path 严格一致），
+   多边形绕开 logo 中央 24×24（x 16–40 / y 16–40），Q 完好无损 */
+#fab[data-stage='3'] .skin {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 56'%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M28 0 A28 28 0 1 0 28 56 A28 28 0 1 0 28 0 Z M2.6 39.8 L13 24 L15.8 41 L20 48 L25.6 55.9 L17.6 54.3 L14 52.2 L10 49.4 L6.6 46 L3.8 42 Z'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 56'%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M28 0 A28 28 0 1 0 28 56 A28 28 0 1 0 28 0 Z M2.6 39.8 L13 24 L15.8 41 L20 48 L25.6 55.9 L17.6 54.3 L14 52.2 L10 49.4 L6.6 46 L3.8 42 Z'/%3E%3C/svg%3E");
+  mask-size: 100% 100%;
+  -webkit-mask-size: 100% 100%;
+}
+/* 碎片：同一多边形的反相显示（clip-path 只留多边形），同底色 + 纸纹 + 内侧红边；
+   stage 3 静态 = 落在球脚下（translateY 66px：球底 56 + 10，窗口球下方有 88px 透明空间） */
+#fab .shard {
+  position: absolute;
+  inset: 0;
+  background: var(--note-surface);
+  clip-path: polygon(
+    2.6px 39.8px, 13px 24px, 15.8px 41px, 20px 48px, 25.6px 55.9px,
+    17.6px 54.3px, 14px 52.2px, 10px 49.4px, 6.6px 46px, 3.8px 42px
+  );
+  transform: translateY(66px) rotate(118deg);
+  opacity: 0;
+  pointer-events: none;
+}
+#fab .shard::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--grain);
+  background-size: 160px 160px;
+  opacity: var(--grain-opacity);
+  pointer-events: none;
+}
+#fab .shard svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#fab .shard svg path {
+  stroke: var(--danger);
+}
+#fab[data-stage='3'] .shard {
+  opacity: 1;
+}
 #fab:hover {
-  box-shadow:
-    var(--shadow-raised),
-    0 0 0 1px var(--note-rim),
-    inset 0 -1px 0 var(--note-thickness);
+  box-shadow: var(--shadow-raised);
 }
 /* 拖起时指针捕获跟随容器，光标要写在 dock 上才不会回落 */
 #dock.lifting { cursor: grabbing; }
 #dock.lifting #fab {
   cursor: grabbing;
   transform: scale(1.07);
-  box-shadow:
-    var(--shadow-raised),
-    0 0 0 1px var(--note-rim),
-    inset 0 -1px 0 var(--note-thickness);
+  box-shadow: var(--shadow-raised);
 }
 
 /* 悬停速记：贴着球侧滑出的小胶囊，靠近屏幕左缘自动换边 */
@@ -999,6 +1319,12 @@ body.form-morphing[data-form='ball'] #dock {
   opacity: 0.9;
   -webkit-mask: center / contain no-repeat;
   mask: center / contain no-repeat;
+  pointer-events: none;
+  z-index: 6;
+}
+/* 展开时带档位球的替身（due-fx 克隆 #fab 生成）：球被贴纸起始帧替换的瞬间，
+   裂纹与缺口会硬切消失——整个球面替身盖在球位随形变溶解，观感连续 */
+.morph-ball {
   pointer-events: none;
   z-index: 6;
 }

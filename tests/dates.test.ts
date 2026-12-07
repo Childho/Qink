@@ -6,7 +6,9 @@ import {
   weekKey,
   daysSince,
   isRolledIn,
-  effectiveGoal
+  effectiveGoal,
+  shiftDateKey,
+  startOfDay
 } from '../src/shared/dates'
 
 describe('周期键：自然边界', () => {
@@ -80,5 +82,23 @@ describe('日期键', () => {
   it('本地日期键用于归档翻日', () => {
     expect(dateKey(new Date(2026, 8, 10, 23, 59))).toBe('2026-09-10')
     expect(dateKey(new Date(2026, 0, 3, 0, 0))).toBe('2026-01-03')
+  })
+})
+
+describe('日期键平移与日内起点（due-picker：截止滚轮/日历共用）', () => {
+  it('shiftDateKey：跨月、跨年、闰年都走本地日历运算', () => {
+    expect(shiftDateKey('2026-09-30', 1)).toBe('2026-10-01')
+    expect(shiftDateKey('2026-12-31', 1)).toBe('2027-01-01')
+    expect(shiftDateKey('2027-01-01', -1)).toBe('2026-12-31')
+    expect(shiftDateKey('2026-03-01', -1)).toBe('2026-02-28') // 非闰年
+    expect(shiftDateKey('2028-02-28', 1)).toBe('2028-02-29') // 闰年
+  })
+
+  it('startOfDay：抹掉时分秒，保留本地年月日', () => {
+    const d = startOfDay(new Date(2026, 8, 10, 23, 59, 59))
+    expect(dateKey(d)).toBe('2026-09-10')
+    expect(d.getHours()).toBe(0)
+    expect(d.getMinutes()).toBe(0)
+    expect(d.getSeconds()).toBe(0)
   })
 })

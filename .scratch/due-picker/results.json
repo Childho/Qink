@@ -1,0 +1,533 @@
+{
+  "at": "2026-12-07T09:01:18.128Z",
+  "pass": 105,
+  "total": 105,
+  "checks": [
+    {
+      "name": "四分区初始顺序：紧急 > 标记 > 滚入 > 今日",
+      "ok": true,
+      "detail": "[\"o1!\",\"p1*\",\"r1\",\"d1\",\"f1\",\"f2\",\"g1\",\"d2\"]"
+    },
+    {
+      "name": "d1（滚入+明天）行尾淡字「明天」",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "d2（3 天后）行尾淡字为 M/D 形式",
+      "ok": true,
+      "detail": "got 12/10"
+    },
+    {
+      "name": "o1（逾期红）无文字标注",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "悬浮球裂缝亮起（有逾期）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B0 右键「设定时间」打开编辑区",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B1 编辑区出现且没有时刻块",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B2 没设过时间：日期框为空、星期不显示、有小钟表",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 日期框已聚焦",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 空日期下滚一下 = 明天",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B5 星期提示更新为明天的周几",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B6 再下滚一下 = 后天",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B7 上滚回「明天」",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B8 Esc 放弃后编辑区消失",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B9 空日期上滚弹住（.bounce）",
+      "ok": true,
+      "detail": "got true"
+    },
+    {
+      "name": "B10 弹住且没有产生日期",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B11 滚到今天：行带 .urgent 预览",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B12 今天预览没有落盘（setCount 不变）",
+      "ok": true,
+      "detail": "setCount 0→0"
+    },
+    {
+      "name": "B13 回车保存：编辑区消失",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B14 dueAt 落盘为当日 0 点",
+      "ok": true,
+      "detail": "got 2026-12-07T00:00:00"
+    },
+    {
+      "name": "B15 今天的红行纯日期无淡字",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B16 保存后行仍在紧急区（红）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B17 重开编辑区：日期框预填「今天」并全选",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B18 明天保存后淡字「明天」出现",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B19 dueAt = 明天 0 点",
+      "ok": true,
+      "detail": "got 2026-12-08T00:00:00"
+    },
+    {
+      "name": "C1 Esc 放弃：编辑区消失",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "C2 恢复原淡字「明天」",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "C3 Esc 不落盘",
+      "ok": true,
+      "detail": "setCount 2→2"
+    },
+    {
+      "name": "D1 点别处（blur）保存：淡字更新为 M/D",
+      "ok": true,
+      "detail": "got 12/9"
+    },
+    {
+      "name": "D2 blur 保存 dueAt = 后天 0 点",
+      "ok": true,
+      "detail": "got 2026-12-09T00:00:00"
+    },
+    {
+      "name": "E1 编辑区打开（草稿 = 后天）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E2 点日历图标：#calendar 可见",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E2b 工作区放得下时请求位置 = 图标下方 6px",
+      "ok": true,
+      "detail": "y=333.6988468170166 anchor.bottom=327.6988468170166"
+    },
+    {
+      "name": "E3 标题 = 草稿日期所在月（后天 → 当月）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E4 今天格 .today",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E5 过去格全部 .disabled（含邻月补位）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E6 草稿日期格 .selected",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E7 点未来格：日期框更新为 M/D",
+      "ok": true,
+      "detail": "got 12/12"
+    },
+    {
+      "name": "E8 星期随更新",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E9 日历已关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E10 编辑区保持打开",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E11 焦点回到日期框（可接着滚）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E12 日历下滚 = 下个月（标题变化）",
+      "ok": true,
+      "detail": "2026年12月 → 2027年1月"
+    },
+    {
+      "name": "E13 翻月后的标题正确",
+      "ok": true,
+      "detail": "got 2027年1月"
+    },
+    {
+      "name": "E14 日历开着按 Esc：日历关、编辑区仍在",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E15 第二下 Esc 放弃编辑，恢复 M/D 淡字",
+      "ok": true,
+      "detail": "got 12/9"
+    },
+    {
+      "name": "F1 点小钟表：时刻块展开为空（占位 --:--）",
+      "ok": true,
+      "detail": "{\"t\":true,\"v\":\"\",\"ph\":\"--:--\",\"editor\":true,\"active\":\"due-time\"}"
+    },
+    {
+      "name": "F2 只展开未设值就保存：不带时刻、不落盘",
+      "ok": true,
+      "detail": "setCount 3→3"
+    },
+    {
+      "name": "F3 时刻块首滚 = 下一个整点",
+      "ok": true,
+      "detail": "got 18:00 expect 18:00"
+    },
+    {
+      "name": "F4 今天 + 未来时刻 → 行红预览",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "F4b 设了时刻的编辑态：行高与打开前相等",
+      "ok": true,
+      "detail": "19 → 19"
+    },
+    {
+      "name": "F4c 任务文字单行不换行（getClientRects = 1）",
+      "ok": true,
+      "detail": "rects=1"
+    },
+    {
+      "name": "F5 保存后 dueAt 带该时刻",
+      "ok": true,
+      "detail": "got 2026-12-07T18:00:00"
+    },
+    {
+      "name": "F6 红行带时刻淡字只留 H:MM",
+      "ok": true,
+      "detail": "got 18:00"
+    },
+    {
+      "name": "F7 重开：时刻块常显",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "F8 出现 .due-time-clear",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "F9 点 ×：时刻块收回成小钟表",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "F10 × 后保存：时刻取消、日期保留（当日 0 点）",
+      "ok": true,
+      "detail": "got 2026-12-07T00:00:00"
+    },
+    {
+      "name": "G1 打「今天」：星期显示、行红预览",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "G2 打「明天 15:30」：时刻块自动展开为 15:30",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "G3 保存 dueAt = 明天 15:30",
+      "ok": true,
+      "detail": "got 2026-12-08T15:30:00"
+    },
+    {
+      "name": "G4 淡字 = 明天 15:30（或红行只留 15:30）",
+      "ok": true,
+      "detail": "got 15:30"
+    },
+    {
+      "name": "G5 乱码回车被拒（.input-shake 抖动、编辑区仍在）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "G6 抖动后 Esc 放弃，恢复「明天 15:30」类淡字",
+      "ok": true,
+      "detail": "got 15:30"
+    },
+    {
+      "name": "G7 清空回车取消：dueAt 删除、淡字消失",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "I1 工作区下方放不下：请求翻到图标上方（y + 高度 ≤ 图标顶）",
+      "ok": true,
+      "detail": "y=174.1363525390625 h=226 anchor.top=406.1363525390625"
+    },
+    {
+      "name": "I2 翻面后日历仍可见、标题正常渲染",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "H1 完成 o1 入档且 dueAt 原样存档",
+      "ok": true,
+      "detail": "\"2026-12-06T00:00:00\""
+    },
+    {
+      "name": "H2 完成后球裂缝消失（无逾期剩余）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J1 切换瞬间行带 .task.arriving（错开 60ms 演出中）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J2 球档位直达 3（跨级只跳最终档）",
+      "ok": true,
+      "detail": "got 3"
+    },
+    {
+      "name": "J3 stage3 保留 .cracked（旧测试别名）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J4 球 title 提示逾期",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J5 两条逾期行带 .task.overdue",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J6 三条红行带 .task.urgent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J7 幕演完 arriving 全部移除",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J8 断口红圈：::before 用 conic 遮罩挖缺口",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J9 断口角度落在伪元素上且为静态 60deg（inherits:true）",
+      "ok": true,
+      "detail": "got 60deg"
+    },
+    {
+      "name": "J10 缺口真挖穿：skin 带遮罩",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J11 碎片可见",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J12 已收起成球（真实窗口形态）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J13 第一幕后档位 1",
+      "ok": true,
+      "detail": "got 1"
+    },
+    {
+      "name": "J14 第二幕后档位 2",
+      "ok": true,
+      "detail": "got 2"
+    },
+    {
+      "name": "J15 第三幕后档位 3 且碎片可见",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J16 清掉逾期后档位下降到 0",
+      "ok": true,
+      "detail": "got 0"
+    },
+    {
+      "name": "J17 碎片不再显示",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J18 .cracked 摘除",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J19a 展开前球静态置 1",
+      "ok": true,
+      "detail": "got 1"
+    },
+    {
+      "name": "J19b 展开开始后 #note 存在 .morph-ball 球面替身",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J19c 替身随形变溶解移除（约 800ms 后）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J19d 展开回贴纸",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J20 fu 紧急 / fo 逾期并存",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J21 安静任务变今天到期：该行带 .arriving",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J22 演完 arriving 移除",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "J23 球档位不变仍为 3",
+      "ok": true,
+      "detail": "got 3"
+    },
+    {
+      "name": "J24 编辑区保存当天：行上有 FLIP 位移动画在跑（不被二次渲染冲掉）",
+      "ok": true,
+      "detail": "anims=1"
+    },
+    {
+      "name": "J25 编辑区保存后 fq2 紧急且编辑区关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K1 重载后贴纸形态（noteMode 桩）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K2 初始逾期 → 球静态档 2 且 .cracked（initDueFx 只置静态不演幕）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K3 推红任务：球静态直达 3（跨级不演幕）",
+      "ok": true,
+      "detail": "got 3"
+    },
+    {
+      "name": "K4 行静态变红但无 .arriving（幕降级为透明度脉冲）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K5 无红色碎屑 .due-bit（不做溅屑）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K6 无球面替身 .morph-ball（reduceMotion 不生成）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K7 安静任务变今天到期：行红、无 .arriving 无碎屑",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K8 收起瞬间即球形态（reduced 分支不经形变动画）",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "fxLog": []
+}

@@ -31,26 +31,46 @@
     </div>
     <!-- 悬浮球形态（常态 = App logo）：长按拖动 · 悬停速记 · 双击展开贴纸 -->
     <div id="dock">
-      <button id="fab" type="button" aria-label="Qink 悬浮球：双击展开贴纸" title="双击展开贴纸 · 长按拖动">
-        <!-- Q logo glyph:mask 图由 main.ts 注入(生成物 src/renderer/src/logo.ts) -->
-        <i class="logo" aria-hidden="true"></i>
-        <!-- 逾期裂缝（M15）：存在逾期任务时常亮——完成=碎掉消失，逾期=裂着不消失 -->
-        <svg class="crack" viewBox="0 0 56 56" fill="none" aria-hidden="true">
-          <path
-            class="crack-main"
-            d="M7 18 L20 24 L15 32 L27 36"
-            stroke-width="1.6"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-          <path class="crack-branch" d="M20 24 L25 20" stroke-width="1" stroke-linecap="round" />
-        </svg>
+      <!-- 球档位（due-picker）：data-stage 0 完好 / 1 发丝纹 / 2 裂缝 / 3 缺块；
+           表面（底色/纸纹/描边/厚度/logo/裂纹）全在 .skin 里，缺块遮罩只挖 .skin，
+           #fab 本体保持透明只留外阴影——缺块处才能真透出桌面 -->
+      <button id="fab" type="button" data-stage="0" aria-label="Qink 悬浮球：双击展开贴纸" title="双击展开贴纸 · 长按拖动">
+        <i class="skin" aria-hidden="true">
+          <!-- Q logo glyph:mask 图由 main.ts 注入(生成物 src/renderer/src/logo.ts) -->
+          <i class="logo"></i>
+          <!-- 逾期三档裂纹：hairline=发丝纹（stage 1），crack-main=整条裂缝（stage ≥ 2）。
+               主线从右上缘进入、绕过 Q 上方、沿 Q 左侧下行到底缘——红线离 Q 墨迹 ≥ 2px；
+               末段即缺块的切口线，分支补上切口上段——主线 + 分支把将掉的那块完整描一圈 -->
+          <svg class="crack" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+            <path class="hairline" d="M44 5 L36 14" stroke-width="1" stroke-linecap="round" />
+            <path
+              class="crack-main"
+              d="M44 5 L36 14 L28 12 L19 15 L13 24 L15.8 41 L20 48 L25.6 55.9"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path class="crack-branch" d="M13 24 L2.6 39.8" stroke-width="1" stroke-linecap="round" />
+          </svg>
+          <!-- 缺块后的红色断口边（stage 3）：沿切口线留在球面上 -->
+          <svg class="chip-edge" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+            <path d="M2.6 39.8 L13 24 L15.8 41 L20 48 L25.6 55.9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </i>
+        <!-- 碎片（stage 3）：与球分离的那一片，翻着落在球脚下 -->
+        <i class="shard" aria-hidden="true">
+          <svg viewBox="0 0 56 56" fill="none" aria-hidden="true">
+            <path d="M2.6 39.8 L13 24 L15.8 41 L20 48 L25.6 55.9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </i>
       </button>
       <div class="quick">
         <input id="quick-input" type="text" placeholder="马上记一条…" aria-label="快速记录任务" />
       </div>
     </div>
     <div id="menu" hidden></div>
+    <!-- 月历弹层（due-picker）：与 #menu 同级同语言，在 #note 外（贴屏幕边时窗口临时让位） -->
+    <div id="calendar" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

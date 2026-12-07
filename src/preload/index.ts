@@ -9,7 +9,9 @@ contextBridge.exposeInMainWorld('qink', {
   setAutostart: (enabled: boolean): Promise<void> => ipcRenderer.invoke('qink:autostart', enabled),
   openDataFolder: (): Promise<void> => ipcRenderer.invoke('qink:open-data-folder'),
   placeMenu: (x: number, y: number, width: number, height: number): Promise<{
-    left: number; top: number; dockShiftY: number; maxHeight: number; maxWidth: number
+    x: number; y: number; width: number; height: number
+    left: number; top: number; dockShiftX: number; dockShiftY: number
+    maxHeight: number; maxWidth: number
   } | null> => ipcRenderer.invoke('qink:menu-place', x, y, width, height),
   closeMenu: (): void => ipcRenderer.send('qink:menu-close'),
   onMenuDismiss: (cb: () => void): void => { ipcRenderer.on('qink:menu-dismiss', cb) },

@@ -21,9 +21,12 @@ declare global {
     setData(data: QinkData): Promise<void>
     setAutostart(enabled: boolean): Promise<void>
     openDataFolder(): Promise<void>
-    /** 菜单打开时按桌面工作区定位，并在必要时临时扩展透明窗口。 */
+    /** 菜单打开时按桌面工作区定位，并在必要时临时扩展透明窗口。
+     *  x/y/width/height 是让位后的窗口矩形，dockShiftX/Y 是窗口让位量（渲染层据此补偿内容位移） */
     placeMenu(x: number, y: number, width: number, height: number): Promise<{
-      left: number; top: number; dockShiftY: number; maxHeight: number; maxWidth: number
+      x: number; y: number; width: number; height: number
+      left: number; top: number; dockShiftX: number; dockShiftY: number
+      maxHeight: number; maxWidth: number
     } | null>
     closeMenu(): void
     onMenuDismiss(cb: () => void): void

@@ -7,6 +7,8 @@ dist/
 
 # 验收脚本的临时运行数据不进入版本库（对全部 .scratch 子目录生效）
 .scratch/*/electron-profile/
+.scratch/*/electron-profile-*/
+.scratch/*/main-sandbox/
 .scratch/*/user-data-*.json
 .scratch/*/failure.txt
 

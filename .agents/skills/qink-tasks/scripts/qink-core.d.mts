@@ -16,6 +16,10 @@ export interface SkillQinkData {
 }
 export type SkillDueParse = { ok: true; dueAt: string } | { ok: false }
 export type SkillDueStatus = 'future' | 'tomorrow' | 'urgent' | 'overdue'
+export type SkillDueParts =
+  | { kind: 'date'; key: string }
+  | { kind: 'time'; hour: number; minute: number }
+  | { kind: 'datetime'; key: string; hour: number; minute: number }
 
 export function dateKey(d: Date): string
 export function quarterKey(d: Date): string
@@ -24,8 +28,13 @@ export function weekKey(d: Date): string
 export function periodKeyFor(kind: SkillPeriodKind, d: Date): string
 export function daysSince(createdAtISO: string, now: Date): number
 export function isRolledIn(createdAtISO: string, now: Date): boolean
+export function parseDueParts(raw: string, now: Date): SkillDueParts | null
 export function parseDueInput(raw: string, now: Date): SkillDueParse
+export function isDateOnlyDue(dueAt: string): boolean
+export function dueAnchor(dueAt: string): Date
 export function dueStatus(dueAt: string, now: Date): SkillDueStatus
+export function isDueChipped(dueAt: string, now: Date): boolean
+export function worstDueStage(dueAtList: Array<string | undefined>, now: Date): 0 | 1 | 2 | 3
 export function emptyData(): SkillQinkData
 export function validateQinkData(d: unknown): { ok: true } | { ok: false; reason: string }
 export function applyOps(

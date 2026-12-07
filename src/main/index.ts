@@ -6,6 +6,7 @@ import {
   clampNotePosition,
   fitNoteWidth,
   insetXForForm,
+  isPosEcho,
   NOTE_INSET_Y,
   NOTE_WIDTH,
   noteSizeForForm,
@@ -225,10 +226,14 @@ function createWindow(): void {
 }
 
 // 位置记账（与 noteSize 同理，主进程权威）：我们 setPosition/setBounds 的值才是真位置。
-// Windows 对透明窗口的 getPosition() 回读可能比刚设的值偏 1px（200% DPI 取整），
-// 显示器事件风暴里「回钳→回读→存盘→再回钳」曾把便签单向漂移（qink.log 91 条 reclamp，
-// x 累计 −67px / y −40px，且每次连带重写两份数据文件）。move 事件回读与记账一致时
-// 就是自己 setBounds 的回声，不写盘；系统真移动了窗口（回读 ≠ 记账）才存新位置
+// Windows 透明窗的 getPosition() 回读与刚设的值并不相等：非整数缩放下取整必差 1px
+// （110% 实测设 1946 读回 1945、设 82 读回 81），透明窗自身还有 ±1px 跳动。两个后果都治：
+// ① 显示器事件风暴里「回钳→回读→存盘→再回钳」曾把便签单向漂移（qink.log 91 条 reclamp，
+//    x 累计 −67px / y −40px，且每次连带重写两份数据文件）；
+// ② 「读当前位置→算→set」每往返一次损耗 1px——开机就有两轮往返，存储位置每次开机漂 2px
+//    （0.5.0 装机实测 2218→2216）。
+// 规则：算新位置只认账本（winPos），不拿回读当输入；回读落在账本容差内 = 自己 set 的回声，
+// 以账本为准落盘（钳制过的移动要存下来，取整损耗不存）；回读明显偏离账本才是系统真移动了窗口
 let lastWinPos: { x: number; y: number } | null = null
 
 function setWinPosition(x: number, y: number): void {
@@ -241,14 +246,24 @@ function setWinBounds(b: Electron.Rectangle): void {
   win?.setBounds(b)
 }
 
+/** 窗口位置真值 = 账本；从未 set 过（启动时没有持久化位置）才退回回读 */
+function winPos(): { x: number; y: number } {
+  if (lastWinPos) return { ...lastWinPos }
+  if (!win) return { x: 0, y: 0 }
+  const [x, y] = win.getPosition()
+  return { x, y }
+}
+
 function savePosition(): void {
   if (!win || menuBaseBounds) return // 菜单扩窗只是临时绘图区，不写成便签位置
   const [x, y] = win.getPosition()
-  if (lastWinPos && x === lastWinPos.x && y === lastWinPos.y) return // 自己 set 的回声，存储值已是对的
-  lastWinPos = { x, y }
+  lastWinPos = isPosEcho(x, y, lastWinPos) ? lastWinPos : { x, y }
   const d = getData()
-  d.settings.noteX = x + insetXForForm(noteForm)
-  d.settings.noteY = y + NOTE_INSET_Y
+  const noteX = lastWinPos.x + insetXForForm(noteForm)
+  const noteY = lastWinPos.y + NOTE_INSET_Y
+  if (d.settings.noteX === noteX && d.settings.noteY === noteY) return // 存储值已是对的，不重写
+  d.settings.noteX = noteX
+  d.settings.noteY = noteY
   queueSave()
 }
 
@@ -311,7 +326,7 @@ function nudgeRepaint(): void {
   if (!win) return
   if (menuBaseBounds) win.webContents.send('qink:menu-dismiss')
   restoreMenuBounds()
-  const [x, y] = win.getPosition()
+  const { x, y } = winPos() // 以账本为原样复原：拿回读当基准，每次唤醒都往左上蹭 1px
   const b = {
     x, y,
     width: windowWidthForForm(noteForm, noteSize.w), height: windowHeightFor(noteSize.h)
@@ -399,17 +414,26 @@ function wireIpc(): void {
   ipcMain.handle('qink:menu-place', (_e, x: number, y: number, width: number, height: number) => {
     if (!win || ![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return null
     restoreMenuBounds()
-    // Windows 透明窗的 getBounds 读数会虚胖；尺寸用主进程账本，位置只读 getPosition。
-    const [winX, winY] = win.getPosition()
+    // Windows 透明窗的 getBounds 读数会虚胖；尺寸用主进程账本，位置也用账本——menuBaseBounds
+    // 是菜单关闭时要原样写回的矩形，基准取回读的话每开一次菜单窗口就蹭 1px
+    const { x: winX, y: winY } = winPos()
     const bounds = {
       x: winX, y: winY,
       width: windowWidthForForm(noteForm, noteSize.w), height: windowHeightFor(noteSize.h)
     }
     const area = screen.getDisplayNearestPoint({ x: bounds.x + x, y: bounds.y + y }).workArea
     const placement = placeContextMenu(bounds, area, { x, y }, { width, height })
+    // menuBaseBounds 记的是原窗口全量矩形：menu-close 时 restoreMenuBounds 原样 setWinBounds
+    // 写回，横向让位的 x/width 与纵向 y/height 同路还原，不会残留扩窗尺寸。
     menuBaseBounds = bounds
-    if (placement.y !== bounds.y || placement.height !== bounds.height) {
-      setWinBounds({ ...bounds, y: placement.y, height: placement.height })
+    // x/width/y/height 是让位后的完整窗口矩形，逐项比较，有变化才动窗口。
+    // 让位期间触发的 move 事件被 savePosition 的 menuBaseBounds guard 拦下，
+    // 让位后的 x（含左移）不会记进便签位置、更不会落盘。
+    if (
+      placement.x !== bounds.x || placement.width !== bounds.width ||
+      placement.y !== bounds.y || placement.height !== bounds.height
+    ) {
+      setWinBounds({ x: placement.x, y: placement.y, width: placement.width, height: placement.height })
     }
     return placement
   })
@@ -425,13 +449,17 @@ function wireIpc(): void {
   // ---- 截住时回传实际值，渲染层同步 CSS，避免便签伸出窗外
   ipcMain.on('qink:note-resize', (_e, noteW: number, noteH: number, winX?: number) => {
     if (!win) return
+    // 球形态下窗口尺寸归 qink:form-change 管（球 + 两侧速记胶囊空间），内容高度上报一律无效。
+    // 渲染层有自己的形态闸（scheduleReport），这里是最后一道：漏进来一次，窗口就被改成
+    // 贴纸大小并按贴纸宽度钳位，球被拽离用户放的位置（0.4.0 起的开机竞态，0.5.0 装机时现形）
+    if (noteForm === 'ball') return
     if (typeof noteW !== 'number' || !Number.isFinite(noteW)) return
     if (typeof noteH !== 'number' || !Number.isFinite(noteH)) return
     const workArea = screen.getPrimaryDisplay().workArea
     const w = fitNoteWidth(noteW, workArea.width)
     const h = clampNoteHeight(noteH, workArea.height)
     noteSize = { w, h }
-    const [curX, y] = win.getPosition()
+    const { x: curX, y } = winPos()
     const wantX = typeof winX === 'number' && Number.isFinite(winX) ? winX : curX
     // 边距随形态取值（贴纸=阴影空间，球=胶囊空间）：输入输出同源，杜绝半新半旧的换算跳变
     const pos = clampNotePosition(wantX + insetXForForm(noteForm), y + NOTE_INSET_Y, w, h, workArea)
@@ -467,8 +495,7 @@ function wireIpc(): void {
   // ---- 自绘拖动：锚点取按下时窗口位置，移动按帧上报位移，不用系统拖动区 ----
   ipcMain.on('qink:drag-start', () => {
     if (!win) return
-    const [x, y] = win.getPosition()
-    dragAnchor = { x, y }
+    dragAnchor = winPos()
   })
 
   ipcMain.on('qink:drag-move', (_e, dx: number, dy: number) => {
@@ -512,7 +539,7 @@ function wireIpc(): void {
     const size = noteSizeForForm(mode, s.noteW, s.noteH, workArea.height, workArea.width)
     noteSize = size
     noteForm = mode
-    const [curX, curY] = win.getPosition()
+    const { x: curX, y: curY } = winPos()
     const pos = clampNotePosition(curX + insetXForForm(mode), curY + NOTE_INSET_Y, size.w, size.h, workArea)
     setWinBounds({
       x: pos.x - insetXForForm(mode),
@@ -520,6 +547,10 @@ function wireIpc(): void {
       width: windowWidthForForm(mode, size.w),
       height: windowHeightFor(size.h)
     })
+    // 形态一换边距就变（贴纸 56 / 球 272），存储坐标必须按新形态重新换算落盘：窗口左缘
+    // 不动时不触发 move 事件，不补这一次，存下的还是上一形态的坐标——收起后重启，
+    // 球会出现在偏左 216px（272−56）的地方（0.5.0 装机实测）
+    savePosition()
     return size
   })
 }

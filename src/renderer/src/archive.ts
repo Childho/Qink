@@ -1,5 +1,5 @@
 import type { ArchivedTask } from '@shared/dates'
-import { dateKey } from '@shared/dates'
+import { dateKey, shiftDateKey } from '@shared/dates'
 import { crackLines, crackSVG, glassCells, glassDress } from './shatter'
 
 // 已完成清单（spec.md 招牌交互）：碎片合并成仍带裂纹的任务条，任务区暂时隐藏。
@@ -7,13 +7,6 @@ import { crackLines, crackSVG, glassCells, glassDress } from './shatter'
 
 const WEEK_CN = ['日', '一', '二', '三', '四', '五', '六']
 const ANIMATE_ROW_CAP = 10 // 碎片合并动画只做前 N 行，更老的直接淡入（控制开销）
-
-function shiftDay(key: string, delta: number): string {
-  const [y, m, d] = key.split('-').map(Number)
-  const dt = new Date(y, m - 1, d + delta)
-  const p = (n: number): string => String(n).padStart(2, '0')
-  return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`
-}
 
 function dayLabel(key: string, todayKey: string): string {
   const [, m, d] = key.split('-').map(Number)
@@ -79,7 +72,7 @@ export function createArchiveView(opts: ArchiveOptions): ArchiveHandle {
 
   function changeDay(delta: number): void {
     if (!open_ || animating || closing || restoring.size > 0) return
-    const next = shiftDay(viewing, delta)
+    const next = shiftDateKey(viewing, delta)
     if (next > todayKey()) return // 不越过今天
     if (next !== viewing) {
       viewing = next

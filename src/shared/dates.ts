@@ -15,8 +15,9 @@ export interface Task {
   createdAt: string
   /** 双击标记：置顶 + 紫色。旧数据无此字段 = 未标记 */
   pinned?: boolean
-  /** 可选截止时间（M15）：本地 ISO 无时区。0 点 = 日期粒度（该日结束前完成），
-   *  非 0 点 = 时刻粒度（仅限今天）。紧急/逾期状态由 dueStatus 实时推导，不落盘 */
+  /** 可选截止时间（M15 设立，due-picker 升级）：本地 ISO 无时区。
+   *  0 点 = 只设日期（该日结束前完成）；非 0 点 = 日期 + 时刻（任意日期可带可选时刻）。
+   *  紧急/逾期状态由 dueStatus 实时推导，不落盘 */
   dueAt?: string
 }
 
@@ -51,13 +52,21 @@ export interface QinkData {
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
 
-function startOfDay(d: Date): Date {
+/** 日内起点：抹掉时分秒，一切「自然日」比较的基准 */
+export function startOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate())
 }
 
 /** 本地日期键：2026-09-10。用于滚入判定与已完成清单按日翻阅，不是周期键。 */
 export function dateKey(d: Date): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+}
+
+/** 日期键平移 N 天：跨月跨年由本地日历运算兜底（2026-12-31 +1 → 2027-01-01）。
+ *  归档翻日与截止时间滚轮共用这一份换算，避免各自手抄。 */
+export function shiftDateKey(key: string, deltaDays: number): string {
+  const [y, m, d] = key.split('-').map(Number)
+  return dateKey(new Date(y, m - 1, d + deltaDays))
 }
 
 /** 季周期键：2026-Q3（自然季 1-3 / 4-6 / 7-9 / 10-12 月） */

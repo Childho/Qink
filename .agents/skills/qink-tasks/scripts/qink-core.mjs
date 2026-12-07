@@ -62,77 +62,175 @@ function localISO(y, m, d, hh = 0, mm = 0) {
   return `${y}-${pad2(m)}-${pad2(d)}T${pad2(hh)}:${pad2(mm)}:00`
 }
 
-/**
- * 「设定时间」语法解析（与 src/shared/due.ts 完全一致的窄语法）：
- *   15 / 15:30 → 今天时刻（已过拒绝；0:00 拒绝——与日期粒度歧义）
- *   9/30、10/2 → 日期（未来最近匹配：今年已过顺延一年；非闰 2/29 拒绝）
- *   明天 / 后天 → 相对日期
- * 其他一律拒绝。
- */
-export function parseDueInput(raw, now) {
-  const text = String(raw).trim().replace(/\s+/g, '')
-
-  if (text === '明天' || text === '后天') {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-    d.setDate(d.getDate() + (text === '明天' ? 1 : 2))
-    return { ok: true, dueAt: localISO(d.getFullYear(), d.getMonth() + 1, d.getDate()) }
-  }
-
-  let m = /^(\d{1,2}):(\d{1,2})$/.exec(text)
-  if (m) {
-    const h = Number(m[1])
-    const min = Number(m[2])
-    if (h > 23 || min > 59) return { ok: false }
-    if (h === 0 && min === 0) return { ok: false }
-    const due = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, min)
-    if (due.getTime() <= now.getTime()) return { ok: false }
-    return { ok: true, dueAt: localISO(now.getFullYear(), now.getMonth() + 1, now.getDate(), h, min) }
-  }
-
-  m = /^(\d{1,2})$/.exec(text)
-  if (m) {
-    const h = Number(m[1])
-    if (h > 23) return { ok: false }
-    const due = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h)
-    if (due.getTime() <= now.getTime()) return { ok: false }
-    return { ok: true, dueAt: localISO(now.getFullYear(), now.getMonth() + 1, now.getDate(), h) }
-  }
-
-  m = /^(\d{1,2})\/(\d{1,2})$/.exec(text)
-  if (m) {
-    const mo = Number(m[1])
-    const d = Number(m[2])
-    if (mo < 1 || mo > 12 || d < 1) return { ok: false }
-    const tryYear = (y) => {
-      const t = new Date(y, mo - 1, d)
-      return t.getMonth() === mo - 1 && t.getDate() === d ? t : null // 2/30、非闰 2/29 → null
-    }
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-    let due = tryYear(now.getFullYear())
-    if (due && todayStart.getTime() > due.getTime()) {
-      due = tryYear(now.getFullYear() + 1)
-    }
-    if (!due) return { ok: false }
-    return { ok: true, dueAt: localISO(due.getFullYear(), mo, d) }
-  }
-
-  return { ok: false }
+function keyToDate(key) {
+  const [y, m, d] = key.split('-').map(Number)
+  return new Date(y, m - 1, d)
 }
 
-/** 截止状态判定（分区/颜色唯一依据；与 src/shared/due.ts 同表） */
-export function dueStatus(dueAt, now) {
-  const due = new Date(dueAt)
-  const dayDiff = -daysSince(dueAt, now) // >0 未来 / 0 今天 / <0 过去
-  const isDateOnly = due.getHours() === 0 && due.getMinutes() === 0
-  if (isDateOnly) {
-    if (dayDiff >= 2) return 'future'
-    if (dayDiff === 1) return 'tomorrow'
-    if (dayDiff === 0) return 'urgent'
-    return 'overdue'
+function dateKeyOf(d) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+}
+
+/** 相对日期（今天 0 / 明天 1 / 后天 2）→ 日期 key */
+function relativeKey(deltaDays, now) {
+  return dateKeyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + deltaDays))
+}
+
+/**
+ * M/D → 未来最近匹配（含今天）：今年该日已完全过去 → 明年；明年也无效（如 2/29）→ null。
+ * 2/30、非闰 2/29 这类不存在的日期直接 null。
+ */
+function resolveDateKey(mo, day, now) {
+  if (mo < 1 || mo > 12 || day < 1) return null
+  const tryYear = (y) => {
+    const t = new Date(y, mo - 1, day)
+    return t.getMonth() === mo - 1 && t.getDate() === day ? t : null
   }
-  if (dayDiff > 0) return 'future' // 防御：解析器不产生未来的时刻任务
-  if (dayDiff === 0) return now.getTime() < due.getTime() ? 'urgent' : 'overdue'
+  let due = tryYear(now.getFullYear())
+  if (due && new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() > due.getTime()) {
+    due = tryYear(now.getFullYear() + 1)
+  }
+  return due ? dateKeyOf(due) : null
+}
+
+/** 时刻校验：范围、非 0 点、未过（已过时刻多半是输错，拒绝）。通过返回 {hour, minute} */
+function validTimeAt(key, hour, minute, now) {
+  if (hour > 23 || minute > 59) return null
+  if (hour === 0 && minute === 0) return null // 0 点 = 只设日期，不可作为时刻
+  const [y, m, d] = key.split('-').map(Number)
+  if (new Date(y, m - 1, d, hour, minute).getTime() <= now.getTime()) return null
+  return { hour, minute }
+}
+
+/**
+ * 「设定时间」打字语法（与 src/shared/due.ts parseDueParts 完全一致）：
+ *   今天 / 明天 / 后天 → 日期；9/30 → 未来最近匹配（含今天）
+ *   15 / 15:30 → 今天时刻
+ *   「日期 + 空格 + 时刻」→ 组合（明天 15:30、9/30 15:30；半角/全角空格皆可）
+ * 其他一律拒绝。
+ */
+export function parseDueParts(raw, now) {
+  const text = String(raw).trim().replace(/\u3000/g, ' ')
+
+  // 组合写法：相对日期 + 时刻（空格是分隔符，必须在剥空白前匹配）
+  let m = /^(今天|明天|后天) +(\d{1,2})(?::(\d{1,2}))?$/.exec(text)
+  if (m) {
+    const key = relativeKey(m[1] === '今天' ? 0 : m[1] === '明天' ? 1 : 2, now)
+    const time = validTimeAt(key, Number(m[2]), m[3] === undefined ? 0 : Number(m[3]), now)
+    return time ? { kind: 'datetime', key, hour: time.hour, minute: time.minute } : null
+  }
+
+  // 组合写法：M/D + 时刻（两位日期 + 两位小时靠空格分界，不做无空格连写）
+  m = /^(\d{1,2})\/(\d{1,2}) +(\d{1,2})(?::(\d{1,2}))?$/.exec(text)
+  if (m) {
+    const key = resolveDateKey(Number(m[1]), Number(m[2]), now)
+    if (!key) return null
+    const time = validTimeAt(key, Number(m[3]), m[4] === undefined ? 0 : Number(m[4]), now)
+    return time ? { kind: 'datetime', key, hour: time.hour, minute: time.minute } : null
+  }
+
+  // 单一写法：剥掉所有空白后整串匹配（容忍「9 / 30」「明 天」这类内部空格）
+  const compact = text.replace(/\s+/g, '')
+  if (compact === '今天') return { kind: 'date', key: relativeKey(0, now) }
+  if (compact === '明天') return { kind: 'date', key: relativeKey(1, now) }
+  if (compact === '后天') return { kind: 'date', key: relativeKey(2, now) }
+
+  m = /^(\d{1,2}):(\d{1,2})$/.exec(compact)
+  if (m) {
+    const time = validTimeAt(dateKeyOf(now), Number(m[1]), Number(m[2]), now)
+    return time ? { kind: 'time', hour: time.hour, minute: time.minute } : null
+  }
+
+  m = /^(\d{1,2})$/.exec(compact)
+  if (m) {
+    const time = validTimeAt(dateKeyOf(now), Number(m[1]), 0, now)
+    return time ? { kind: 'time', hour: time.hour, minute: time.minute } : null
+  }
+
+  m = /^(\d{1,2})\/(\d{1,2})$/.exec(compact)
+  if (m) {
+    const key = resolveDateKey(Number(m[1]), Number(m[2]), now)
+    return key ? { kind: 'date', key } : null
+  }
+
+  return null
+}
+
+/**
+ * 「设定时间」语法解析（与 src/shared/due.ts 完全一致）：
+ * 等价于 parseDueParts 的结果转成 dueAt（date → 当日 0 点），保持 { ok, dueAt } 形状。
+ */
+export function parseDueInput(raw, now) {
+  const parts = parseDueParts(raw, now)
+  if (!parts) return { ok: false }
+  if (parts.kind === 'date') return { ok: true, dueAt: `${parts.key}T00:00:00` }
+  if (parts.kind === 'time') {
+    return {
+      ok: true,
+      dueAt: localISO(now.getFullYear(), now.getMonth() + 1, now.getDate(), parts.hour, parts.minute)
+    }
+  }
+  return { ok: true, dueAt: `${parts.key}T${pad2(parts.hour)}:${pad2(parts.minute)}:00` }
+}
+
+const DAY_MS = 86400000
+
+/** 只设日期（0 点）= 日期粒度；任何非 0 点 = 日期 + 时刻 */
+export function isDateOnlyDue(dueAt) {
+  const due = new Date(dueAt)
+  return due.getHours() === 0 && due.getMinutes() === 0
+}
+
+/**
+ * 到点时刻（spec 唯一事实）：只设日期 → 到期日次日 0 点；带时刻 → 所设时刻本身。
+ * 之后所有判定都只看这一个锚点，与 src/shared/due.ts 同一条规则。
+ */
+export function dueAnchor(dueAt) {
+  const due = new Date(dueAt)
+  if (isDateOnlyDue(dueAt)) {
+    const next = new Date(due.getFullYear(), due.getMonth(), due.getDate() + 1)
+    return next
+  }
+  return due
+}
+
+/**
+ * 截止状态判定（分区/颜色唯一依据；与 src/shared/due.ts 同表，设 a = 到点时刻、n = now）：
+ *   n < a − 24h → 安静期；到期日 = 今天 + 1 → tomorrow，否则 future
+ *   a − 24h ≤ n < a → urgent；a ≤ n < a + 24h → overdue；n ≥ a + 24h → overdue（满 24h）
+ * 「明天」按日历日判断，与时刻无关。
+ */
+export function dueStatus(dueAt, now) {
+  const a = dueAnchor(dueAt).getTime()
+  const n = now.getTime()
+  if (n < a - DAY_MS) {
+    return daysSince(dueAt, now) === -1 ? 'tomorrow' : 'future'
+  }
+  if (n < a) return 'urgent'
   return 'overdue'
+}
+
+/** 逾期满 24 小时（球的「缺一块」档；skill 侧 read 输出用） */
+export function isDueChipped(dueAt, now) {
+  return now.getTime() >= dueAnchor(dueAt).getTime() + DAY_MS
+}
+
+/**
+ * 球的档位：0 完好 / 1 发丝纹（存在紧急）/ 2 裂缝（存在逾期）/ 3 缺块（逾期满 24 小时）。
+ * 取所有任务的最大值，与任务条数无关。
+ */
+export function worstDueStage(dueAtList, now) {
+  let stage = 0
+  for (const dueAt of dueAtList) {
+    if (!dueAt) continue
+    const s = dueStatus(dueAt, now)
+    if (s === 'urgent' && stage < 1) stage = 1
+    else if (s === 'overdue') {
+      const chip = isDueChipped(dueAt, now) ? 3 : 2
+      if (chip > stage) stage = chip
+    }
+  }
+  return stage
 }
 
 // ---------- 数据校验与操作（全量数据进、全量数据出；失败整批拒绝，不落半套） ----------
@@ -178,8 +276,9 @@ const RAW_DUE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/
 
 /**
  * AI 输入的任务条目 → 存储 Task。id/createdAt 自动生成；
- * due 用 Qink 输入语法（15 / 15:30 / 9/30 / 明天 / 后天）；
- * dueAt 直写必须是本地无时区整秒格式，且非 0 点时刻只允许今天（产品规则，违者显示错乱）。
+ * due 用 Qink 输入语法（15 / 15:30 / 今天 / 明天 / 后天 / 9/30，可组合：明天 15:30、9/30 15:30）；
+ * dueAt 直写必须是本地无时区整秒格式。0 点 = 只设日期（存当日 0 点）；
+ * 非 0 点 = 日期 + 时刻，任意日期可带（due-picker 升级后不再限今天）。
  */
 function normalizeTaskItem(item, now) {
   if (typeof item !== 'object' || item === null) return { ok: false, reason: '任务条目不是对象' }
@@ -189,14 +288,11 @@ function normalizeTaskItem(item, now) {
   if (item.pinned === true) task.pinned = true
   if (item.due != null && item.due !== '') {
     const p = parseDueInput(item.due, now)
-    if (!p.ok) return { ok: false, reason: `任务「${text}」的 due「${item.due}」无法解析（语法：15 / 15:30 / 9/30 / 明天 / 后天）` }
+    if (!p.ok) return { ok: false, reason: `任务「${text}」的 due「${item.due}」无法解析（语法：15 / 15:30 / 今天 / 明天 / 后天 / 9/30，可组合「明天 15:30」「9/30 15:30」）` }
     task.dueAt = p.dueAt
   } else if (item.dueAt != null && item.dueAt !== '') {
     if (typeof item.dueAt !== 'string' || !RAW_DUE_RE.test(item.dueAt) || Number.isNaN(new Date(item.dueAt).getTime()))
       return { ok: false, reason: `任务「${text}」的 dueAt 需为 YYYY-MM-DDTHH:mm:00（本地无时区整秒）` }
-    const due = new Date(item.dueAt)
-    if (!(due.getHours() === 0 && due.getMinutes() === 0) && dateKey(due) !== dateKey(now))
-      return { ok: false, reason: `任务「${text}」：非 0 点的 dueAt 只允许今天；未来日期请写当日 0 点` }
     task.dueAt = item.dueAt
   }
   return { ok: true, task }
